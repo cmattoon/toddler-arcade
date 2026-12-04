@@ -249,7 +249,8 @@ export class ArcadeShell {
     if (count === 4) return 2;
     if (count <= 6) return 3;
     if (count <= 8) return 4;
-    return 5;
+    if (count <= 10) return 5;
+    return 6;
   }
 
   private launchSelectedGame(): void {
@@ -389,9 +390,9 @@ export class ArcadeShell {
 
     const gridTop = headerY + (compact ? 48 : 66);
     const availH = height - gridTop - (compact ? 16 : 28);
-    const availW = Math.min(width - 40, cols >= 5 ? 1320 : 1210);
+    const availW = Math.min(width - 36, cols >= 6 ? 1380 : cols >= 5 ? 1320 : 1210);
 
-    const gapX = cols >= 5 ? 14 : cols >= 4 ? 18 : 24;
+    const gapX = cols >= 6 ? 12 : cols >= 5 ? 14 : cols >= 4 ? 18 : 24;
     const gapY = compact ? 18 : 26;
     const cardW = Math.min(366, Math.floor((availW - gapX * (cols - 1)) / cols));
     const cardH = Math.min(compact ? 236 : 305, Math.floor((availH - gapY * (rows - 1)) / rows));

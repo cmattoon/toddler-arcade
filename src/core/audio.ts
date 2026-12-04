@@ -1231,4 +1231,114 @@ export class ArcadeAudio {
     // 2. Punchy steam-ring "CHUG!" puff underneath
     this.playTrainChug(0.95, true);
   }
+
+  /**
+   * Zippy "VROOOM!" engine rev + cheerful horn pip when a matched car zooms into its garage!
+   */
+  public playGarageZoomIn(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain) return;
+
+    const now = ctx.currentTime;
+
+    // 1. Rising sporty engine rev
+    const rev = ctx.createOscillator();
+    const filter = ctx.createBiquadFilter();
+    const g = ctx.createGain();
+
+    rev.type = 'sawtooth';
+    rev.frequency.setValueAtTime(115, now);
+    rev.frequency.exponentialRampToValueAtTime(340, now + 0.34);
+
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(520, now);
+    filter.frequency.exponentialRampToValueAtTime(1450, now + 0.34);
+
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.18, now + 0.04);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+
+    rev.connect(filter);
+    filter.connect(g);
+    g.connect(this.masterGain);
+    rev.start(now);
+    rev.stop(now + 0.4);
+
+    // 2. Quick happy double-pip ("Beep-beep!")
+    [523.25, 659.25].forEach((freq, idx) => {
+      const t = now + idx * 0.085;
+      const pip = ctx.createOscillator();
+      const pg = ctx.createGain();
+      pip.type = 'triangle';
+      pip.frequency.setValueAtTime(freq, t);
+      pg.gain.setValueAtTime(0.001, t);
+      pg.gain.linearRampToValueAtTime(0.2, t + 0.01);
+      pg.gain.exponentialRampToValueAtTime(0.001, t + 0.075);
+      pip.connect(pg);
+      pg.connect(this.masterGain!);
+      pip.start(t);
+      pip.stop(t + 0.09);
+    });
+  }
+
+  /**
+   * Playful cartoon brass trombone "Womp, womp, womp, woooooomp..." when a car drives off the cliff!
+   */
+  public playWompWomp(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain) return;
+
+    const now = ctx.currentTime;
+
+    // Classic 4-note descending chromatic trombone ("Womp - womp - womp - woooooomp")
+    const notes = [
+      { startFreq: 196.0, endFreq: 191.0, delay: 0.0, dur: 0.24, gain: 0.24 }, // G3
+      { startFreq: 185.0, endFreq: 180.0, delay: 0.27, dur: 0.24, gain: 0.24 }, // F#3
+      { startFreq: 174.61, endFreq: 169.5, delay: 0.54, dur: 0.24, gain: 0.24 }, // F3
+      { startFreq: 164.81, endFreq: 138.59, delay: 0.82, dur: 0.72, gain: 0.28 }, // E3 drooping to C#3!
+    ];
+
+    for (const n of notes) {
+      const t = now + n.delay;
+      const brass = ctx.createOscillator();
+      const sub = ctx.createOscillator();
+      const wah = ctx.createBiquadFilter();
+      const g = ctx.createGain();
+      const sg = ctx.createGain();
+
+      brass.type = 'sawtooth';
+      sub.type = 'triangle';
+
+      brass.frequency.setValueAtTime(n.startFreq, t);
+      brass.frequency.linearRampToValueAtTime(n.endFreq, t + n.dur);
+
+      sub.frequency.setValueAtTime(n.startFreq * 0.5, t);
+      sub.frequency.linearRampToValueAtTime(n.endFreq * 0.5, t + n.dur);
+
+      // Muted-trombone "waaah" formant sweep
+      wah.type = 'lowpass';
+      wah.Q.value = 3.2;
+      wah.frequency.setValueAtTime(340, t);
+      wah.frequency.exponentialRampToValueAtTime(1150, t + Math.min(0.09, n.dur * 0.35));
+      wah.frequency.exponentialRampToValueAtTime(300, t + n.dur);
+
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(n.gain, t + 0.025);
+      g.gain.setValueAtTime(n.gain * 0.88, t + n.dur * 0.65);
+      g.gain.exponentialRampToValueAtTime(0.001, t + n.dur);
+
+      sg.gain.value = 0.35;
+
+      brass.connect(wah);
+      sub.connect(sg);
+      sg.connect(wah);
+      wah.connect(g);
+      g.connect(this.masterGain);
+
+      brass.start(t);
+      sub.start(t);
+      brass.stop(t + n.dur + 0.03);
+      sub.stop(t + n.dur + 0.03);
+    }
+  }
 }

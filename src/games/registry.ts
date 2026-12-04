@@ -6,17 +6,18 @@ import { carsHornsGameDefinition } from './carshorns';
 import { shapeStackerGameDefinition } from './shapesorter';
 import { stuntRampGameDefinition } from './stuntramp';
 import { shapeColorMatchGameDefinition } from './shapematch';
+import { garageMatchGameDefinition } from './garagematch';
 import { trainGameDefinition } from './train';
 import { conductorGameDefinition } from './conductor';
 import { carWashGameDefinition } from './carwash';
 
 /**
- * Register all 10 games/apps available in the Toddler Arcade 5x2 grid:
- * - Slot 0: Shape Spinner (focused single-icon shape, color & joystick spin)
+ * Register all 11 games/apps available in the Toddler Arcade 6x2 grid:
+ * - Slot 0: Shape Spinner (focused single-icon 3D shape, color & joystick spin)
  * - Immediate cause-and-effect & button-mashing favorites
- *   (Peekaboo Doors, Music & Bubbles, Cars & Horns, Block Stacker)
- * - Launching, Matching, Trains & Vehicle Routines
- *   (Stunt Ramp Garage, Shape & Color Match, Choo-Choo Train, Cab Conductor, Bubble Car Wash)
+ *   (Peekaboo Doors, Music & Bubbles, Cars & Horns, Block Stacker, Stunt Ramp Garage)
+ * - Matching, Trains & Vehicle Routines
+ *   (Shape & Color Match, Color Garages, Choo-Choo Train, Cab Conductor, Bubble Car Wash)
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const GAME_REGISTRY: ArcadeGameDefinition<any>[] = [
@@ -27,6 +28,7 @@ export const GAME_REGISTRY: ArcadeGameDefinition<any>[] = [
   shapeStackerGameDefinition,
   stuntRampGameDefinition,
   shapeColorMatchGameDefinition,
+  garageMatchGameDefinition,
   trainGameDefinition,
   conductorGameDefinition,
   carWashGameDefinition,
