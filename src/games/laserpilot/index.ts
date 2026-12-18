@@ -5,8 +5,8 @@
  * activity: color-laser-flight
  * primary_tags: [C1]
  * secondary_tags: [A1]
- * concept: "Forward flies the ship the way it is pointing, back slows it down or reverses, and left and right steer. Each color button shoots a different laser."
- * child_action: "Push the joystick forward to go, back to slow down or reverse, and left or right to turn. Press a colored button to shoot that color."
+ * concept: "The joystick carries the ship wherever he points it, and each color button shoots a different laser."
+ * child_action: "Slide the joystick to fly. Press a colored button to shoot that color."
  * complexity_step: "Choose a direction and a color on purpose, and notice that each laser sounds and looks different."
  * not_complexity: "No lives, timers, or collision penalties. Missing a rock does nothing, and rocks never hurt the ship."
  * feedback: "A hit pops the rock into sparkles of the laser's color and plays that color's pop. A miss just sails off the screen."
@@ -392,27 +392,30 @@ class LaserPilotGame implements ArcadeGameInstance<LaserAction> {
 
     const stickX = Math.abs(input.axisX) > 0.12 ? input.axisX : 0;
     const stickY = Math.abs(input.axisY) > 0.12 ? input.axisY : 0;
-
-    const turnRate = 2.05;
-    this.angle += stickX * turnRate * dt;
-
-    const thrust = -stickY;
-    this.thrusting = thrust > 0.2;
-    const accel = 560;
-    this.vx += Math.cos(this.angle) * thrust * accel * dt;
-    this.vy += Math.sin(this.angle) * thrust * accel * dt;
+    const accel = 1500;
+    this.vx += stickX * accel * dt;
+    this.vy += stickY * accel * dt;
     const speed = Math.hypot(this.vx, this.vy);
-    const maxSpeed = 380;
+    const maxSpeed = 390;
     if (speed > maxSpeed) {
       this.vx = (this.vx / speed) * maxSpeed;
       this.vy = (this.vy / speed) * maxSpeed;
     }
-    const drag = Math.pow(0.72, dt);
-    this.vx *= drag;
-    this.vy *= drag;
+    const damp = Math.pow(0.045, dt);
+    this.vx *= damp;
+    this.vy *= damp;
+    this.thrusting = speed > 40;
 
     this.shipX = this.wrapCoord(this.shipX + this.vx * dt, this.fieldW);
     this.shipY = this.wrapCoord(this.shipY + this.vy * dt, this.fieldH);
+
+    if (speed > 36) {
+      const target = Math.atan2(this.vy, this.vx);
+      let delta = target - this.angle;
+      while (delta > Math.PI) delta -= Math.PI * 2;
+      while (delta < -Math.PI) delta += Math.PI * 2;
+      this.angle += delta * Math.min(1, dt * 9);
+    }
 
     CABINET_COLOR_COLUMNS.forEach((color, idx) => {
       this.cooldown[color] = Math.max(0, this.cooldown[color] - dt);
