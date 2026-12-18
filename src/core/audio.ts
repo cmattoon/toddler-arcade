@@ -1341,4 +1341,84 @@ export class ArcadeAudio {
       sub.stop(t + n.dur + 0.03);
     }
   }
+
+  /**
+   * Four distinct, gentle laser voices for Laser Pilot.
+   * 0 red = warm descending blip, 1 green = rising zip,
+   * 2 blue = soft two-note bubble, 3 yellow = bright sparkle.
+   */
+  public playColorLaser(colorIndex: number): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain) return;
+    const now = ctx.currentTime;
+    const idx = ((colorIndex % 4) + 4) % 4;
+
+    const tone = (type: OscillatorType, startFreq: number, endFreq: number, dur: number, peak: number, delay = 0) => {
+      const t = now + delay;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(startFreq, t);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(40, endFreq), t + dur);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(peak, t + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      osc.connect(gain);
+      gain.connect(this.masterGain!);
+      osc.start(t);
+      osc.stop(t + dur + 0.02);
+    };
+
+    if (idx === 0) {
+      tone('triangle', 280, 150, 0.16, 0.2);
+    } else if (idx === 1) {
+      tone('sine', 620, 1180, 0.12, 0.16);
+    } else if (idx === 2) {
+      tone('sine', 392, 330, 0.14, 0.14);
+      tone('triangle', 523, 440, 0.16, 0.1, 0.06);
+    } else {
+      tone('sine', 988, 1480, 0.09, 0.14);
+      tone('triangle', 1318, 1760, 0.11, 0.08, 0.04);
+    }
+  }
+
+  /** Soft puff plus a color-pitched chime when a laser pops a space rock. */
+  public playRockPop(colorIndex: number): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain) return;
+    const now = ctx.currentTime;
+    const pitches = [392, 523.25, 659.25, 783.99];
+    const pitch = pitches[((colorIndex % 4) + 4) % 4];
+
+    if (this.noiseBuffer) {
+      const src = ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(780, now);
+      filter.frequency.exponentialRampToValueAtTime(1400, now + 0.08);
+      filter.Q.value = 0.8;
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.22, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.masterGain);
+      src.start(now);
+      src.stop(now + 0.11);
+    }
+
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(pitch, now);
+    osc.frequency.exponentialRampToValueAtTime(pitch * 1.5, now + 0.08);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.16, now + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.22);
+  }
 }
