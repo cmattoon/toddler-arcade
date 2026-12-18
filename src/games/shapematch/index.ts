@@ -2,15 +2,15 @@
  * Contributor Specification (per toddler-arcade-developmental-guide.md):
  *
  * world: shape-garden / wooden-sorter-box
- * activity: flexible-color-or-shape-match
+ * activity: color-family-sort
  * primary_tags: [B2]
- * secondary_tags: [B1, A1, E4]
- * concept: "Each wooden puzzle block has both a painted color and a carved shape; children can match it by pressing EITHER its colored button column OR its white shape button."
- * child_action: "Press any matching colored button pair (Red, Green, Blue, Yellow) OR the matching white shape button (Square, Circle, Triangle, Diamond, Star, Heart)."
- * complexity_step: "Notice two distinct attributes (color and shape) on the same object and match using either rule without intermediate menus."
- * not_complexity: "No timers, distractors, or error buzzers."
- * feedback: "Matched blocks hop in a sparkling arc into the chosen shape cutout or painted bin, bursting with confetti ribbons, starburst rings, slot glow, and golden progress stars; non-matching slots wiggle gently with a soft wooden knock."
- * real_world_extension: "Sort real wooden blocks or household toys by either color or shape."
+ * secondary_tags: [B3, A1, E4]
+ * concept: "A painted toy appears in a red, green, blue, or yellow that is not the same chip as its bin. The child sorts it into the matching color family."
+ * child_action: "Press the matching colored button (Red, Green, Blue, or Yellow) for the toy overhead."
+ * complexity_step: "Match by color family while ignoring shade differences, without an identical copy to compare."
+ * not_complexity: "No timers, distractors, or error buzzers. Shades stay inside one hue so orange, purple, teal, and lime never appear."
+ * feedback: "Matched toys hop in a sparkling arc into the painted bin, bursting with confetti ribbons, starburst rings, slot glow, and golden progress stars; other bins wiggle gently with a soft wooden knock."
+ * real_world_extension: "Sort toys that are different reds, greens, blues, or yellows into four colored boxes."
  */
 
 import { CABINET_COLOR_COLUMNS, CABINET_COLOR_PALETTE, drawCabinetShape } from '../../core/shapes';
@@ -22,13 +22,52 @@ import {
   GameContext,
   GameInput,
   MergedColorButton,
-  SHAPE_BUTTON_LIST,
-  SHAPE_BUTTON_META,
-  ShapeButton,
   ShapeKind,
 } from '../../core/types';
 
 type MatchAction = 'binRed' | 'binGreen' | 'binBlue' | 'binYellow';
+
+interface PaintShade {
+  face: string;
+  light: string;
+  dark: string;
+}
+
+/**
+ * Shades that still read as one cabinet color.
+ * Kept away from the boundaries toddlers mix up:
+ * orange (red/yellow), purple (blue/red), teal (blue/green), lime (yellow/green).
+ * None of these match the bin's own face color, so the toy is never a copy of the destination.
+ */
+const COLOR_FAMILY_SHADES: Record<MergedColorButton, PaintShade[]> = {
+  RED: [
+    { face: '#FF1744', light: '#FF8A80', dark: '#B71C1C' },
+    { face: '#D50000', light: '#FF8A80', dark: '#8E0000' },
+    { face: '#C62828', light: '#EF9A9A', dark: '#8E0000' },
+    { face: '#B71C1C', light: '#E57373', dark: '#7F0000' },
+    { face: '#E57373', light: '#FFCDD2', dark: '#C62828' },
+  ],
+  GREEN: [
+    { face: '#00C853', light: '#B9F6CA', dark: '#1B5E20' },
+    { face: '#00A152', light: '#A5D6A7', dark: '#1B5E20' },
+    { face: '#2E7D32', light: '#81C784', dark: '#1B5E20' },
+    { face: '#1B5E20', light: '#66BB6A', dark: '#0D3B12' },
+    { face: '#81C784', light: '#C8E6C9', dark: '#2E7D32' },
+  ],
+  BLUE: [
+    { face: '#0D47A1', light: '#64B5F6', dark: '#06224F' },
+    { face: '#1565C0', light: '#90CAF9', dark: '#0D47A1' },
+    { face: '#1976D2', light: '#90CAF9', dark: '#0D47A1' },
+    { face: '#2962FF', light: '#82B1FF', dark: '#0D47A1' },
+    { face: '#82B1FF', light: '#E3F2FD', dark: '#1565C0' },
+  ],
+  YELLOW: [
+    { face: '#FFF176', light: '#FFFDE7', dark: '#C6A700' },
+    { face: '#FFEE58', light: '#FFF9C4', dark: '#C6A700' },
+    { face: '#FFEA00', light: '#FFF59D', dark: '#C6A700' },
+    { face: '#FFD600', light: '#FFEE58', dark: '#C6A700' },
+  ],
+};
 
 interface CelebrationSpark {
   x: number;
@@ -67,10 +106,21 @@ interface BurstRing {
   maxRadius: number;
   color: string;
   accentColor: string;
-  shape: ShapeKind;
   isGrand: boolean;
   age: number;
   maxAge: number;
+}
+
+interface PlayfieldLayout {
+  benchY: number;
+  gap: number;
+  binW: number;
+  binH: number;
+  rowLeft: number;
+  binCenterY: number;
+  toyX: number;
+  toyY: number;
+  toySize: number;
 }
 
 const CONFETTI_PALETTE = [
@@ -78,7 +128,6 @@ const CONFETTI_PALETTE = [
   '#FFD54F',
   '#42A5F5',
   '#66BB6A',
-  '#AB47BC',
   '#FF7043',
   '#EC407A',
   '#26C6DA',
@@ -91,22 +140,20 @@ class ShapeColorMatchGame implements ArcadeGameInstance<MatchAction> {
   private lastHeight = 600;
 
   private currentColor: MergedColorButton = 'YELLOW';
-  private currentShapeBtn: ShapeButton = 'X6'; // Heart
+  private currentShade: PaintShade = COLOR_FAMILY_SHADES.YELLOW[0];
+  private lastShadeIndex: Record<MergedColorButton, number> = {
+    RED: -1,
+    GREEN: -1,
+    BLUE: -1,
+    YELLOW: -1,
+  };
+
   private slideProgress = 0;
   private trailTimer = 0;
   private spawnPopTimer = 0;
-  private matchedVia: 'color' | 'shape' = 'color';
   private sortedCount = 0;
   private starShelfPopTimer = 0;
 
-  private shapeWiggle: Record<ShapeButton, number> = {
-    X1: 0,
-    X2: 0,
-    X3: 0,
-    X4: 0,
-    X5: 0,
-    X6: 0,
-  };
   private colorWiggle: Record<MergedColorButton, number> = {
     RED: 0,
     GREEN: 0,
@@ -114,28 +161,29 @@ class ShapeColorMatchGame implements ArcadeGameInstance<MatchAction> {
     YELLOW: 0,
   };
 
-  /** Celebratory bounce & color-fill timer on whichever shape cutout or bin was just matched! */
-  private shapeCelebrate: Record<ShapeButton, { timer: number; fillHex: string }> = {
-    X1: { timer: 0, fillHex: '#FFD54F' },
-    X2: { timer: 0, fillHex: '#FFD54F' },
-    X3: { timer: 0, fillHex: '#FFD54F' },
-    X4: { timer: 0, fillHex: '#FFD54F' },
-    X5: { timer: 0, fillHex: '#FFD54F' },
-    X6: { timer: 0, fillHex: '#FFD54F' },
-  };
-  private colorCelebrate: Record<MergedColorButton, { timer: number; shape: ShapeKind }> = {
-    RED: { timer: 0, shape: 'star' },
-    GREEN: { timer: 0, shape: 'star' },
-    BLUE: { timer: 0, shape: 'star' },
-    YELLOW: { timer: 0, shape: 'star' },
+  private colorCelebrate: Record<MergedColorButton, number> = {
+    RED: 0,
+    GREEN: 0,
+    BLUE: 0,
+    YELLOW: 0,
   };
 
   private sparks: CelebrationSpark[] = [];
   private confetti: ConfettiRibbon[] = [];
   private burstRings: BurstRing[] = [];
 
-  private shapeTargets = new Map<ShapeButton, { x: number; y: number }>();
   private colorTargets = new Map<MergedColorButton, { x: number; y: number }>();
+  private layout: PlayfieldLayout = {
+    benchY: 492,
+    gap: 24,
+    binW: 180,
+    binH: 220,
+    rowLeft: 200,
+    binCenterY: 300,
+    toyX: 640,
+    toyY: 130,
+    toySize: 112,
+  };
 
   constructor(context: GameContext) {
     this.audio = context.audio;
@@ -151,9 +199,7 @@ class ShapeColorMatchGame implements ArcadeGameInstance<MatchAction> {
         BLUE: 'Match Blue',
         YELLOW: 'Match Yellow',
       },
-      shapesActive: true,
-      selectedShape:
-        this.slideProgress > 0 && this.matchedVia === 'shape' ? this.currentShapeBtn : null,
+      shapesActive: false,
     };
   }
 
@@ -164,43 +210,71 @@ class ShapeColorMatchGame implements ArcadeGameInstance<MatchAction> {
   public onPointerDown(x: number, y: number): void {
     if (this.slideProgress > 0) return;
 
-    for (const [sBtn, pt] of this.shapeTargets.entries()) {
-      if (Math.hypot(x - pt.x, y - pt.y) <= 46) {
-        this.tryShapeInput(sBtn);
-        return;
-      }
-    }
-
+    const halfW = this.layout.binW / 2 + 12;
+    const halfH = this.layout.binH / 2 + 12;
     for (const [col, pt] of this.colorTargets.entries()) {
-      if (Math.abs(x - pt.x) <= 52 && Math.abs(y - pt.y) <= 70) {
+      if (Math.abs(x - pt.x) <= halfW && Math.abs(y - pt.y) <= halfH) {
         this.tryColorInput(col);
         return;
       }
     }
   }
 
+  private pickShade(color: MergedColorButton): PaintShade {
+    const options = COLOR_FAMILY_SHADES[color];
+    const previous = this.lastShadeIndex[color];
+    let index = Math.floor(Math.random() * options.length);
+    if (options.length > 1 && index === previous) {
+      index = (index + 1 + Math.floor(Math.random() * (options.length - 1))) % options.length;
+    }
+    this.lastShadeIndex[color] = index;
+    return options[index];
+  }
+
   private spawnNextBlock(): void {
     const prevColIdx = CABINET_COLOR_COLUMNS.indexOf(this.currentColor);
-    const prevShapeIdx = SHAPE_BUTTON_LIST.indexOf(this.currentShapeBtn);
-
     this.currentColor =
       CABINET_COLOR_COLUMNS[(prevColIdx + 1 + Math.floor(Math.random() * 3)) % 4];
-    this.currentShapeBtn =
-      SHAPE_BUTTON_LIST[(prevShapeIdx + 1 + Math.floor(Math.random() * 5)) % 6];
+    this.currentShade = this.pickShade(this.currentColor);
     this.slideProgress = 0;
     this.spawnPopTimer = 0.28;
   }
 
-  private getActiveBlockPosition(width: number, height: number): { x: number; y: number } {
+  private computeLayout(width: number, height: number): PlayfieldLayout {
     const benchY = Math.round(height * 0.82);
-    const sorterY = Math.round(benchY * 0.62);
-    const startX = Math.round(width * 0.66);
-    const startY = Math.round(benchY * 0.22);
-    const fallbackTarget = { x: startX, y: sorterY };
-    const targetPt =
-      this.matchedVia === 'shape'
-        ? (this.shapeTargets.get(this.currentShapeBtn) ?? fallbackTarget)
-        : (this.colorTargets.get(this.currentColor) ?? fallbackTarget);
+    const gap = Math.max(16, Math.min(32, width * 0.02));
+    const sidePad = Math.max(24, width * 0.04);
+    const binW = Math.min(250, (width - sidePad * 2 - gap * 3) / 4);
+    const binH = Math.max(120, Math.min(binW * 1.28, benchY * 0.56));
+    const toySize = Math.min(136, Math.max(92, binW * 0.62));
+    const rowW = binW * 4 + gap * 3;
+    const rowLeft = (width - rowW) / 2;
+
+    const gapAboveBins = Math.max(28, toySize * 0.38);
+    const groupH = toySize + gapAboveBins + binH;
+    const wallTop = 64;
+    const wallBottom = benchY - 16;
+    const groupTop = wallTop + Math.max(0, (wallBottom - wallTop - groupH) / 2);
+    const toyY = groupTop + toySize / 2;
+    const binCenterY = groupTop + toySize + gapAboveBins + binH / 2;
+
+    return {
+      benchY,
+      gap,
+      binW,
+      binH,
+      rowLeft,
+      binCenterY,
+      toyX: width / 2,
+      toyY,
+      toySize,
+    };
+  }
+
+  private getActiveBlockPosition(): { x: number; y: number } {
+    const startX = this.layout.toyX;
+    const startY = this.layout.toyY;
+    const targetPt = this.colorTargets.get(this.currentColor) ?? { x: startX, y: startY };
 
     const t = Math.min(1, this.slideProgress);
     const ease = t * t * (3 - 2 * t);
@@ -211,19 +285,8 @@ class ShapeColorMatchGame implements ArcadeGameInstance<MatchAction> {
     };
   }
 
-  private tryShapeInput(sBtn: ShapeButton): void {
-    if (sBtn === this.currentShapeBtn) {
-      this.matchedVia = 'shape';
-      this.beginMatchFlight();
-    } else {
-      this.shapeWiggle[sBtn] = 0.42;
-      this.audio.playGentleWoodKnock();
-    }
-  }
-
   private tryColorInput(col: MergedColorButton): void {
     if (col === this.currentColor) {
-      this.matchedVia = 'color';
       this.beginMatchFlight();
     } else {
       this.colorWiggle[col] = 0.42;
@@ -236,15 +299,12 @@ class ShapeColorMatchGame implements ArcadeGameInstance<MatchAction> {
     this.trailTimer = 0;
     this.sortedCount += 1;
 
-    // Immediate musical sparkle when pressing the matching button!
-    const shapeIdx = SHAPE_BUTTON_LIST.indexOf(this.currentShapeBtn);
-    this.audio.playShapeSparkle(shapeIdx);
+    const colorIdx = CABINET_COLOR_COLUMNS.indexOf(this.currentColor);
+    this.audio.playShapeSparkle(colorIdx);
 
-    // Launch puff of sparkles from the starting puzzle block position
-    const startX = Math.round(this.lastWidth * 0.66);
-    const startY = Math.round(this.lastHeight * 0.82 * 0.22);
-    const pal = CABINET_COLOR_PALETTE[this.currentColor];
-    const shape = SHAPE_BUTTON_META[this.currentShapeBtn].shape;
+    const startX = this.layout.toyX;
+    const startY = this.layout.toyY;
+    const shade = this.currentShade;
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * Math.PI * 2 + Math.random() * 0.3;
       const spd = 85 + Math.random() * 90;
@@ -256,65 +316,43 @@ class ShapeColorMatchGame implements ArcadeGameInstance<MatchAction> {
         size: 9 + Math.random() * 4,
         rot: Math.random() * Math.PI * 2,
         vRot: (Math.random() - 0.5) * 8,
-        color: i % 2 === 0 ? pal.face : '#FFD54F',
-        shape: i % 2 === 0 ? shape : 'star',
+        color: i % 2 === 0 ? shade.face : '#FFD54F',
+        shape: 'star',
         age: 0,
         maxAge: 0.55,
       });
     }
   }
 
-  /**
-   * Fires the full slot-landing celebration when the matched block drops into its slot or bin!
-   */
   private triggerLandingCelebration(): void {
     const isGrand = this.sortedCount > 0 && this.sortedCount % 5 === 0;
     this.starShelfPopTimer = isGrand ? 0.9 : 0.5;
 
-    // Musical reward: crisp chime on every match, full celebratory arpeggio + fanfare every 5th match!
     this.audio.playStageComplete(isGrand);
     if (isGrand) {
       this.audio.playStationCelebration();
     }
 
     const pal = CABINET_COLOR_PALETTE[this.currentColor];
-    const shape = SHAPE_BUTTON_META[this.currentShapeBtn].shape;
+    const shade = this.currentShade;
+    const pt = this.colorTargets.get(this.currentColor);
+    const tx = pt?.x ?? Math.round(this.lastWidth * 0.5);
+    const ty = (pt?.y ?? Math.round(this.lastHeight * 0.5)) - 18;
+    this.colorCelebrate[this.currentColor] = 0.95;
 
-    let tx = Math.round(this.lastWidth * 0.5);
-    let ty = Math.round(this.lastHeight * 0.5);
-
-    if (this.matchedVia === 'shape') {
-      const pt = this.shapeTargets.get(this.currentShapeBtn);
-      if (pt) {
-        tx = pt.x;
-        ty = pt.y;
-      }
-      this.shapeCelebrate[this.currentShapeBtn] = { timer: 0.95, fillHex: pal.face };
-    } else {
-      const pt = this.colorTargets.get(this.currentColor);
-      if (pt) {
-        tx = pt.x;
-        ty = pt.y - 18;
-      }
-      this.colorCelebrate[this.currentColor] = { timer: 0.95, shape };
-    }
-
-    // 1. Expanding starburst shockwave ring + rising emblem at the matched target!
     this.burstRings.push({
       x: tx,
       y: ty,
-      maxRadius: isGrand ? 145 : 108,
+      maxRadius: isGrand ? Math.max(150, this.layout.binW) : Math.max(112, this.layout.binW * 0.72),
       color: pal.face,
       accentColor: '#FFD54F',
-      shape,
       isGrand,
       age: 0,
       maxAge: isGrand ? 0.9 : 0.72,
     });
 
-    // 2. Fountain of shape & star sparkles around the slot/bin
     const sparkCount = isGrand ? 22 : 15;
-    const sparkColors = [pal.face, pal.light, '#FFD54F', '#FFFFFF'];
+    const sparkColors = [shade.face, pal.face, shade.light, '#FFD54F', '#FFFFFF'];
     for (let i = 0; i < sparkCount; i++) {
       const a = (i / sparkCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.3;
       const spd = 135 + Math.random() * 165;
@@ -327,13 +365,12 @@ class ShapeColorMatchGame implements ArcadeGameInstance<MatchAction> {
         rot: Math.random() * Math.PI * 2,
         vRot: (Math.random() - 0.5) * 10,
         color: sparkColors[i % sparkColors.length],
-        shape: i % 3 === 0 ? 'star' : shape,
+        shape: 'star',
         age: 0,
         maxAge: 0.78 + Math.random() * 0.3,
       });
     }
 
-    // 3. Cheerful Confetti Ribbons! (Local fountain on every match + full playroom shower every 5th match!)
     const localConfetti = isGrand ? 30 : 20;
     for (let i = 0; i < localConfetti; i++) {
       const spreadAngle = -Math.PI / 2 + (Math.random() - 0.5) * 1.9;
@@ -388,24 +425,15 @@ class ShapeColorMatchGame implements ArcadeGameInstance<MatchAction> {
       this.starShelfPopTimer = Math.max(0, this.starShelfPopTimer - dt);
     }
 
-    for (const sBtn of SHAPE_BUTTON_LIST) {
-      if (this.shapeWiggle[sBtn] > 0) {
-        this.shapeWiggle[sBtn] = Math.max(0, this.shapeWiggle[sBtn] - dt);
-      }
-      if (this.shapeCelebrate[sBtn].timer > 0) {
-        this.shapeCelebrate[sBtn].timer = Math.max(0, this.shapeCelebrate[sBtn].timer - dt);
-      }
-    }
     for (const col of CABINET_COLOR_COLUMNS) {
       if (this.colorWiggle[col] > 0) {
         this.colorWiggle[col] = Math.max(0, this.colorWiggle[col] - dt);
       }
-      if (this.colorCelebrate[col].timer > 0) {
-        this.colorCelebrate[col].timer = Math.max(0, this.colorCelebrate[col].timer - dt);
+      if (this.colorCelebrate[col] > 0) {
+        this.colorCelebrate[col] = Math.max(0, this.colorCelebrate[col] - dt);
       }
     }
 
-    // Update sparkles
     for (let i = this.sparks.length - 1; i >= 0; i--) {
       const sp = this.sparks[i];
       sp.age += dt;
@@ -419,7 +447,6 @@ class ShapeColorMatchGame implements ArcadeGameInstance<MatchAction> {
       sp.rot += sp.vRot * dt;
     }
 
-    // Update fluttering confetti ribbons
     for (let i = this.confetti.length - 1; i >= 0; i--) {
       const c = this.confetti[i];
       c.age += dt;
@@ -435,7 +462,6 @@ class ShapeColorMatchGame implements ArcadeGameInstance<MatchAction> {
       c.spinPhase += c.spinSpeed * dt;
     }
 
-    // Update expanding starburst rings
     for (let i = this.burstRings.length - 1; i >= 0; i--) {
       const r = this.burstRings[i];
       r.age += dt;
@@ -444,14 +470,12 @@ class ShapeColorMatchGame implements ArcadeGameInstance<MatchAction> {
       }
     }
 
-    // Animate matched block hopping into its slot/bin + trailing sparkles
     if (this.slideProgress > 0) {
       this.slideProgress += dt * 2.45;
       this.trailTimer += dt;
       if (this.trailTimer >= 0.045 && this.slideProgress < 0.95) {
         this.trailTimer = 0;
-        const pos = this.getActiveBlockPosition(this.lastWidth, this.lastHeight);
-        const pal = CABINET_COLOR_PALETTE[this.currentColor];
+        const pos = this.getActiveBlockPosition();
         this.sparks.push({
           x: pos.x + (Math.random() - 0.5) * 20,
           y: pos.y + (Math.random() - 0.5) * 20,
@@ -460,7 +484,7 @@ class ShapeColorMatchGame implements ArcadeGameInstance<MatchAction> {
           size: 7 + Math.random() * 4,
           rot: Math.random() * Math.PI * 2,
           vRot: (Math.random() - 0.5) * 6,
-          color: Math.random() > 0.4 ? '#FFD54F' : pal.face,
+          color: Math.random() > 0.4 ? '#FFD54F' : this.currentShade.face,
           shape: 'star',
           age: 0,
           maxAge: 0.38,
@@ -474,15 +498,6 @@ class ShapeColorMatchGame implements ArcadeGameInstance<MatchAction> {
       return;
     }
 
-    // 1. Match by SHAPE (any of the 6 White Shape Buttons X1..X6)
-    for (const sBtn of SHAPE_BUTTON_LIST) {
-      if (input.justPressedButton(sBtn)) {
-        this.tryShapeInput(sBtn);
-        return;
-      }
-    }
-
-    // 2. Match by COLOR (any of the 4 Merged Color Columns: Red, Green, Blue, Yellow)
     const acts: MatchAction[] = ['binRed', 'binGreen', 'binBlue', 'binYellow'];
     for (let i = 0; i < acts.length; i++) {
       if (input.justPressed(acts[i])) {
@@ -495,9 +510,9 @@ class ShapeColorMatchGame implements ArcadeGameInstance<MatchAction> {
   public render(ctx: CanvasRenderingContext2D, width: number, height: number): void {
     this.lastWidth = width;
     this.lastHeight = height;
-    const benchY = Math.round(height * 0.82);
+    this.layout = this.computeLayout(width, height);
+    const { benchY, gap, binW, binH, rowLeft, binCenterY, toySize } = this.layout;
 
-    // Warm sunlit playroom background & wooden workbench
     const wall = ctx.createLinearGradient(0, 0, 0, benchY);
     wall.addColorStop(0, '#FFFDF7');
     wall.addColorStop(1, '#FFE0B2');
@@ -512,133 +527,72 @@ class ShapeColorMatchGame implements ArcadeGameInstance<MatchAction> {
     ctx.fillStyle = wood;
     ctx.fillRect(0, benchY, width, height - benchY);
 
-    this.shapeTargets.clear();
     this.colorTargets.clear();
-
-    const sorterY = Math.round(benchY * 0.62);
-
-    // 1. Top-Left 5-Star Celebration Shelf
     this.drawStarProgressShelf(ctx, 18, 14);
 
-    // 2. Left: 2x3 Wooden Shape Sorter Lid (mirrors X1..X6 layout)
-    const leftCx = Math.round(width * 0.27);
-    ctx.fillStyle = '#EFEBE9';
-    ctx.strokeStyle = '#8D6E63';
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.roundRect(leftCx - 170, sorterY - 116, 340, 232, 24);
-    ctx.fill();
-    ctx.stroke();
-
-    for (const sBtn of SHAPE_BUTTON_LIST) {
-      const meta = SHAPE_BUTTON_META[sBtn];
-      const wig = this.shapeWiggle[sBtn] > 0 ? Math.sin(this.time * 38) * 6 : 0;
-      const cel = this.shapeCelebrate[sBtn];
-      const isTargetInFlight =
-        this.slideProgress > 0 && this.matchedVia === 'shape' && this.currentShapeBtn === sBtn;
-
-      const sx = leftCx + (meta.col - 1) * 102 + wig;
-      const sy = sorterY + (meta.row === 0 ? -52 : 52);
-      this.shapeTargets.set(sBtn, { x: sx, y: sy });
-
-      const celBounce =
-        cel.timer > 0 ? 1 + Math.sin(Math.min(1, (0.95 - cel.timer) * 3.5) * Math.PI) * 0.14 : 1;
-
-      ctx.save();
-      ctx.translate(sx, sy);
-      ctx.scale(celBounce, celBounce);
-
-      // Golden celebration halo when targeted or freshly matched!
-      if (isTargetInFlight || cel.timer > 0) {
-        ctx.save();
-        ctx.globalAlpha = isTargetInFlight ? 0.75 : Math.min(1, cel.timer * 1.3);
-        ctx.strokeStyle = '#FFD54F';
-        ctx.lineWidth = 6;
-        ctx.beginPath();
-        ctx.arc(0, 0, 45, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.restore();
-      }
-
-      ctx.fillStyle = cel.timer > 0 ? '#FFF8E1' : '#FFFFFF';
-      ctx.strokeStyle = cel.timer > 0 ? '#FFB300' : '#BCAAA4';
-      ctx.lineWidth = cel.timer > 0 ? 3.5 : 2.5;
-      ctx.beginPath();
-      ctx.arc(0, 0, 39, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      drawCabinetShape(ctx, 0, 0, 24, meta.shape, {
-        fill: cel.timer > 0 ? cel.fillHex : '#D7CCC8',
-        stroke: '#3E2723',
-        lineWidth: 3.2,
-      });
-
-      ctx.restore();
-    }
-
-    // 3. Right: 4 Painted Color Bins (mirrors R, G, B, Y columns)
-    const rightStart = Math.round(width * 0.56);
-    const spacing = Math.min(124, (width - rightStart - 56) / 3.2);
     CABINET_COLOR_COLUMNS.forEach((col, idx) => {
       const pal = CABINET_COLOR_PALETTE[col];
-      const wig = this.colorWiggle[col] > 0 ? Math.sin(this.time * 38) * 6 : 0;
-      const cel = this.colorCelebrate[col];
-      const isTargetInFlight =
-        this.slideProgress > 0 && this.matchedVia === 'color' && this.currentColor === col;
+      const wig = this.colorWiggle[col] > 0 ? Math.sin(this.time * 38) * 7 : 0;
+      const celebrate = this.colorCelebrate[col];
+      const isTargetInFlight = this.slideProgress > 0 && this.currentColor === col;
 
-      const bx = rightStart + idx * spacing + wig;
-      const by = sorterY + 28;
+      const bx = rowLeft + binW / 2 + idx * (binW + gap) + wig;
+      const by = binCenterY;
       this.colorTargets.set(col, { x: bx, y: by });
 
-      const hop = cel.timer > 0 ? -Math.sin(Math.min(1, (0.95 - cel.timer) * 3.2) * Math.PI) * 12 : 0;
-      const squish = cel.timer > 0 ? Math.sin(Math.min(1, (0.95 - cel.timer) * 3.2) * Math.PI) * 0.08 : 0;
+      const hop = celebrate > 0 ? -Math.sin(Math.min(1, (0.95 - celebrate) * 3.2) * Math.PI) * 14 : 0;
+      const squish = celebrate > 0 ? Math.sin(Math.min(1, (0.95 - celebrate) * 3.2) * Math.PI) * 0.06 : 0;
+      const radius = Math.min(32, binW * 0.16);
 
       ctx.save();
       ctx.translate(bx, by + hop);
-      ctx.scale(1 + squish, 1 - squish * 0.6);
+      ctx.scale(1 + squish, 1 - squish * 0.55);
 
-      if (isTargetInFlight || cel.timer > 0) {
+      if (isTargetInFlight || celebrate > 0) {
         ctx.save();
-        ctx.globalAlpha = isTargetInFlight ? 0.75 : Math.min(1, cel.timer * 1.3);
+        ctx.globalAlpha = isTargetInFlight ? 0.8 : Math.min(1, celebrate * 1.3);
         ctx.strokeStyle = '#FFD54F';
-        ctx.lineWidth = 6;
+        ctx.lineWidth = 7;
         ctx.beginPath();
-        ctx.roundRect(-52, -73, 104, 146, 24);
+        ctx.roundRect(-binW / 2 - 8, -binH / 2 - 8, binW + 16, binH + 16, radius + 6);
         ctx.stroke();
         ctx.restore();
       }
 
       ctx.fillStyle = pal.face;
       ctx.strokeStyle = pal.dark;
-      ctx.lineWidth = 4;
+      ctx.lineWidth = 5;
       ctx.beginPath();
-      ctx.roundRect(-46, -67, 92, 134, 20);
+      ctx.roundRect(-binW / 2, -binH / 2, binW, binH, radius);
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = cel.timer > 0 ? 'rgba(255, 255, 255, 0.35)' : 'rgba(0, 0, 0, 0.24)';
+      const gloss = ctx.createLinearGradient(0, -binH / 2, 0, binH / 2);
+      gloss.addColorStop(0, 'rgba(255, 255, 255, 0.28)');
+      gloss.addColorStop(0.45, 'rgba(255, 255, 255, 0)');
+      gloss.addColorStop(1, 'rgba(0, 0, 0, 0.12)');
+      ctx.fillStyle = gloss;
       ctx.beginPath();
-      ctx.roundRect(-33, -51, 66, 30, 12);
+      ctx.roundRect(-binW / 2, -binH / 2, binW, binH, radius);
       ctx.fill();
 
-      // Cheerful shape emblem glowing on the front of the bin right after matching!
-      if (cel.timer > 0) {
-        ctx.save();
-        ctx.globalAlpha = Math.min(1, cel.timer * 1.4);
-        drawCabinetShape(ctx, 0, 22, 22, cel.shape, {
-          fill: '#FFFFFF',
-          stroke: pal.dark,
-          lineWidth: 2.5,
-        });
-        ctx.restore();
-      }
+      const mouthW = binW * 0.72;
+      const mouthH = Math.min(36, binH * 0.16);
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
+      ctx.beginPath();
+      ctx.roundRect(-mouthW / 2, -binH * 0.28, mouthW, mouthH, Math.min(14, mouthH / 2));
+      ctx.fill();
+      ctx.fillStyle = pal.light;
+      ctx.globalAlpha = 0.55;
+      ctx.beginPath();
+      ctx.roundRect(-mouthW / 2 + 6, -binH * 0.28 + 5, mouthW - 12, Math.max(6, mouthH * 0.28), 6);
+      ctx.fill();
+      ctx.globalAlpha = 1;
 
       ctx.restore();
     });
 
-    // 4. Overhead Active Puzzle Block (hops in a sparkling arc into matched shape OR color slot!)
-    const pos = this.getActiveBlockPosition(width, height);
+    const pos = this.getActiveBlockPosition();
     const t = Math.min(1, this.slideProgress);
     const ease = t * t * (3 - 2 * t);
     const spawnBounce =
@@ -646,39 +600,11 @@ class ShapeColorMatchGame implements ArcadeGameInstance<MatchAction> {
         ? 0.78 + 0.22 * (1 - this.spawnPopTimer / 0.28) + Math.sin((this.spawnPopTimer / 0.28) * Math.PI) * 0.14
         : 1;
     const flightScale =
-      this.slideProgress > 0
-        ? (1 + Math.sin(t * Math.PI) * 0.14) * (1 - ease * 0.38)
-        : spawnBounce;
+      this.slideProgress > 0 ? (1 + Math.sin(t * Math.PI) * 0.14) * (1 - ease * 0.55) : spawnBounce;
     const flightTilt = this.slideProgress > 0 ? Math.sin(t * Math.PI) * 0.18 : 0;
     const hoverBob = Math.sin(this.time * 4) * 4 * (1 - ease);
+    this.drawToy(ctx, pos.x, pos.y + hoverBob, toySize * flightScale, flightTilt, this.currentShade);
 
-    const pal = CABINET_COLOR_PALETTE[this.currentColor];
-    const shape = SHAPE_BUTTON_META[this.currentShapeBtn].shape;
-
-    ctx.save();
-    ctx.translate(pos.x, pos.y + hoverBob);
-    ctx.rotate(flightTilt);
-    ctx.scale(flightScale, flightScale);
-
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.18)';
-    ctx.shadowBlur = 16;
-    ctx.fillStyle = pal.face;
-    ctx.strokeStyle = '#FFFFFF';
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.roundRect(-56, -56, 112, 112, 22);
-    ctx.fill();
-    ctx.stroke();
-    ctx.shadowBlur = 0;
-
-    drawCabinetShape(ctx, 0, 0, 35, shape, {
-      fill: '#FFFFFF',
-      stroke: pal.dark,
-      lineWidth: 3.5,
-    });
-    ctx.restore();
-
-    // 5. Expanding Starburst Rings & Rising Celebration Emblem!
     for (const r of this.burstRings) {
       const p = Math.min(1, r.age / r.maxAge);
       const easeOut = 1 - Math.pow(1 - p, 2.2);
@@ -688,7 +614,6 @@ class ShapeColorMatchGame implements ArcadeGameInstance<MatchAction> {
       ctx.save();
       ctx.globalAlpha = alpha;
 
-      // Outer golden dashed starburst ring
       ctx.strokeStyle = r.accentColor;
       ctx.lineWidth = (r.isGrand ? 7 : 5) * (1 - p * 0.5);
       ctx.setLineDash([10, 8]);
@@ -697,19 +622,17 @@ class ShapeColorMatchGame implements ArcadeGameInstance<MatchAction> {
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Inner colored glow ring
       ctx.strokeStyle = r.color;
       ctx.lineWidth = 4 * (1 - p * 0.5);
       ctx.beginPath();
       ctx.arc(r.x, r.y, curR * 0.72, 0, Math.PI * 2);
       ctx.stroke();
 
-      // Rising celebratory golden star / matched shape badge above the slot!
       const riseY = r.y - 24 - easeOut * (r.isGrand ? 95 : 68);
       const badgeScale = 0.8 + Math.sin(Math.min(1, p * 2.2) * Math.PI * 0.5) * 0.45;
       ctx.translate(r.x, riseY);
       ctx.scale(badgeScale, badgeScale);
-      drawCabinetShape(ctx, 0, 0, r.isGrand ? 26 : 20, r.isGrand ? 'star' : r.shape, {
+      drawCabinetShape(ctx, 0, 0, r.isGrand ? 26 : 20, 'star', {
         fill: '#FFD54F',
         stroke: '#FFFFFF',
         lineWidth: 3,
@@ -718,7 +641,6 @@ class ShapeColorMatchGame implements ArcadeGameInstance<MatchAction> {
       ctx.restore();
     }
 
-    // 6. Shape & Star Sparkles
     for (const sp of this.sparks) {
       const alpha = Math.max(0, 1 - sp.age / sp.maxAge);
       ctx.save();
@@ -733,7 +655,6 @@ class ShapeColorMatchGame implements ArcadeGameInstance<MatchAction> {
       ctx.restore();
     }
 
-    // 7. Fluttering 3D-Spinning Confetti Ribbons!
     for (const c of this.confetti) {
       const life = 1 - c.age / c.maxAge;
       const alpha = Math.min(1, life * 2.2);
@@ -751,8 +672,52 @@ class ShapeColorMatchGame implements ArcadeGameInstance<MatchAction> {
     }
   }
 
+  private drawToy(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    size: number,
+    tilt: number,
+    shade: PaintShade
+  ): void {
+    const half = size / 2;
+    const radius = size * 0.2;
+
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(tilt);
+
+    ctx.shadowColor = 'rgba(62, 39, 35, 0.22)';
+    ctx.shadowBlur = 16;
+    ctx.shadowOffsetY = 8;
+    ctx.fillStyle = shade.face;
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = Math.max(4, size * 0.045);
+    ctx.beginPath();
+    ctx.roundRect(-half, -half, size, size, radius);
+    ctx.fill();
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetY = 0;
+
+    ctx.strokeStyle = shade.dark;
+    ctx.globalAlpha = 0.38;
+    ctx.lineWidth = Math.max(4, size * 0.05);
+    const inset = size * 0.08;
+    ctx.beginPath();
+    ctx.roundRect(-half + inset, -half + inset, size - inset * 2, size - inset * 2, radius * 0.75);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+
+    ctx.fillStyle = shade.light;
+    ctx.globalAlpha = 0.72;
+    ctx.beginPath();
+    ctx.ellipse(-size * 0.12, -size * 0.16, size * 0.2, size * 0.12, -0.45, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
   private drawStarProgressShelf(ctx: CanvasRenderingContext2D, x: number, y: number): void {
-    // Shows 1..5 stars filling up toward every 5-match grand confetti shower!
     const litStars =
       this.sortedCount === 0
         ? 0
@@ -795,7 +760,6 @@ class ShapeColorMatchGame implements ArcadeGameInstance<MatchAction> {
       });
     }
 
-    // Total matched count pill on right side of shelf
     ctx.fillStyle = '#5D4037';
     ctx.font = '900 15px system-ui, -apple-system, sans-serif';
     ctx.textAlign = 'center';
@@ -812,13 +776,13 @@ class ShapeColorMatchGame implements ArcadeGameInstance<MatchAction> {
 
 export const shapeColorMatchGameDefinition: ArcadeGameDefinition<MatchAction> = {
   id: 'shape-match',
-  title: 'Shape & Color Match',
-  subtitle: 'Match blocks by shape OR painted color!',
-  accentColor: '#AB47BC',
+  title: 'Color Match',
+  subtitle: 'Sort each toy into its color!',
+  accentColor: '#EF5350',
   developmental: {
     parentCategory: 'Matching & Sorting',
     primaryTags: ['B2'],
-    secondaryTags: ['B1', 'A1', 'E4'],
+    secondaryTags: ['B3', 'A1', 'E4'],
   },
   controls: [
     { action: 'binRed', button: 'RED', label: 'Match Red', icon: 'block' },
@@ -832,51 +796,30 @@ export const shapeColorMatchGameDefinition: ArcadeGameDefinition<MatchAction> = 
     ctx.fillStyle = '#A1887F';
     ctx.fillRect(0, height * 0.82, width, height * 0.18);
 
-    ctx.fillStyle = '#EFEBE9';
-    ctx.strokeStyle = '#8D6E63';
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.roundRect(width * 0.08, height * 0.34, width * 0.4, height * 0.44, 12);
-    ctx.fill();
-    ctx.stroke();
-
-    const coverShapes: ShapeKind[] = ['square', 'circle', 'triangle', 'diamond', 'star', 'heart'];
-    coverShapes.forEach((sh, i) => {
-      const col = i % 3;
-      const row = Math.floor(i / 3);
-      drawCabinetShape(
-        ctx,
-        width * 0.16 + col * width * 0.12,
-        height * 0.46 + row * height * 0.2,
-        9,
-        sh,
-        { fill: '#D7CCC8', stroke: '#3E2723', lineWidth: 2 }
-      );
-    });
-
     const cols: MergedColorButton[] = ['RED', 'GREEN', 'BLUE', 'YELLOW'];
+    const gap = width * 0.025;
+    const binW = width * 0.18;
+    const binH = height * 0.34;
+    const rowW = binW * 4 + gap * 3;
+    const left = (width - rowW) / 2;
+    const top = height * 0.42;
     cols.forEach((c, idx) => {
       ctx.fillStyle = CABINET_COLOR_PALETTE[c].face;
       ctx.beginPath();
-      ctx.roundRect(width * 0.54 + idx * width * 0.1, height * 0.5, width * 0.085, height * 0.3, 6);
+      ctx.roundRect(left + idx * (binW + gap), top, binW, binH, 8);
       ctx.fill();
     });
 
-    const bob = selected ? Math.sin(timeSec * 5) * 4 : 0;
-    const bx = width * 0.72;
-    const by = height * 0.26 + bob;
-    ctx.fillStyle = '#FFCA28';
+    const bob = selected ? Math.sin(timeSec * 5) * 3 : 0;
+    const bx = width * 0.5;
+    const by = height * 0.24 + bob;
+    ctx.fillStyle = '#C62828';
     ctx.strokeStyle = '#FFFFFF';
     ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.roundRect(bx - 22, by - 22, 44, 44, 10);
+    ctx.roundRect(bx - 16, by - 16, 32, 32, 8);
     ctx.fill();
     ctx.stroke();
-    drawCabinetShape(ctx, bx, by, 13, 'heart', {
-      fill: '#FFFFFF',
-      stroke: '#F9A825',
-      lineWidth: 2,
-    });
   },
   create(context) {
     return new ShapeColorMatchGame(context);

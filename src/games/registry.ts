@@ -17,7 +17,7 @@ import { carWashGameDefinition } from './carwash';
  * - Immediate cause-and-effect & button-mashing favorites
  *   (Peekaboo Doors, Music & Bubbles, Cars & Horns, Block Stacker, Stunt Ramp Garage)
  * - Matching, Trains & Vehicle Routines
- *   (Shape & Color Match, Color Garages, Choo-Choo Train, Cab Conductor, Bubble Car Wash)
+ *   (Color Match, Color Garages, Choo-Choo Train, Cab Conductor, Bubble Car Wash)
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const GAME_REGISTRY: ArcadeGameDefinition<any>[] = [
